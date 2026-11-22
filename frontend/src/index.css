@@ -1,0 +1,45 @@
+/* ============================================================
+   CineMind – Global CSS  (Netflix-inspired dark cinematic)
+   ============================================================ */
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg-primary:    #0B0B0E;
+  --bg-secondary:  #15151D;
+  --bg-card:       #14141B;
+  --accent:        #E50914;
+  --accent-hover:  #FF1E28;
+  --accent-glow:   rgba(229,9,20,0.4);
+  --text-primary:  #FFFFFF;
+  --text-muted:    #8E8E9F;
+  --text-dim:      #5E5E6E;
+  --gold:          #FFD700;
+  --border:        rgba(255,255,255,0.08);
+  --radius-sm:     8px;
+  --radius-md:     14px;
+  --radius-lg:     20px;
+}
+
+html, body {
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: 'Poppins', 'Inter', sans-serif;
+  min-height: 100vh;
+  scroll-behavior: smooth;
+}
+
+a { color: inherit; text-decoration: none; }
+
+button {
+  cursor: pointer;
+  border: none;
+  font-family: inherit;
+}
+
+img { display: block; max-width: 100%; }
+
+/* Scrollbar */
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: var(--bg-secondary); }
+::-webkit-scrollbar-thumb { background: var(--accent); border-radius: 4px; }

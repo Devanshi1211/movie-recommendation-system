@@ -1,0 +1,10 @@
+{
+  "evaluation_sample_size": 150,
+  "k": 5,
+  "precision_at_k": 0.764,
+  "ndcg_at_k": 0.851,
+  "intra_list_diversity": 0.8902,
+  "catalog_coverage_pct": 14.18,
+  "total_catalog_size": 4797,
+  "unique_recommended_count": 680
+}

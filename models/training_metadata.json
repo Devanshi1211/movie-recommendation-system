@@ -1,0 +1,258 @@
+{
+  "training_date": "2026-11-22 17:01:34",
+  "training_duration_seconds": 13.42,
+  "total_movies": 4797,
+  "features_dim": 5000,
+  "similarity_matrix_shape": [
+    4797,
+    4797
+  ],
+  "clusters_count": 8,
+  "preprocessing_stats": {
+    "raw_movies_count": 4803,
+    "processed_movies_count": 4797,
+    "duplicates_removed": 9,
+    "null_overviews_dropped": 3,
+    "raw_missing_columns": {
+      "homepage": 3091,
+      "overview": 3,
+      "release_date": 1,
+      "runtime": 2,
+      "tagline": 844
+    },
+    "vocabulary_size": 43232,
+    "total_genres": 20,
+    "genres_list": [
+      "Action",
+      "Adventure",
+      "Animation",
+      "Comedy",
+      "Crime",
+      "Documentary",
+      "Drama",
+      "Family",
+      "Fantasy",
+      "Foreign",
+      "History",
+      "Horror",
+      "Music",
+      "Mystery",
+      "Romance",
+      "Science Fiction",
+      "TV Movie",
+      "Thriller",
+      "War",
+      "Western"
+    ]
+  },
+  "clusters": {
+    "0": {
+      "cluster_id": 0,
+      "movie_count": 209,
+      "top_keywords": [
+        "music",
+        "drama",
+        "comedi",
+        "singer",
+        "danc",
+        "romanc",
+        "hi",
+        "band"
+      ],
+      "dominant_genres": {
+        "Music": 156,
+        "Drama": 122,
+        "Comedy": 97
+      },
+      "sample_movies": [
+        "All That Jazz",
+        "Fantasia 2000",
+        "Hairspray",
+        "Dreamgirls",
+        "Be Cool"
+      ]
+    },
+    "1": {
+      "cluster_id": 1,
+      "movie_count": 502,
+      "top_keywords": [
+        "horror",
+        "thriller",
+        "mysteri",
+        "murder",
+        "hi",
+        "killer",
+        "vampir",
+        "group"
+      ],
+      "dominant_genres": {
+        "Horror": 428,
+        "Thriller": 315,
+        "Mystery": 127
+      },
+      "sample_movies": [
+        "Angels & Demons",
+        "The Wolfman",
+        "The Da Vinci Code",
+        "End of Days",
+        "What Lies Beneath"
+      ]
+    },
+    "2": {
+      "cluster_id": 2,
+      "movie_count": 814,
+      "top_keywords": [
+        "crime",
+        "thriller",
+        "action",
+        "hi",
+        "murder",
+        "drama",
+        "polic",
+        "agent"
+      ],
+      "dominant_genres": {
+        "Thriller": 535,
+        "Crime": 511,
+        "Action": 470
+      },
+      "sample_movies": [
+        "Spectre",
+        "The Dark Knight Rises",
+        "Quantum of Solace",
+        "The Lone Ranger",
+        "Skyfall"
+      ]
+    },
+    "3": {
+      "cluster_id": 3,
+      "movie_count": 448,
+      "top_keywords": [
+        "anim",
+        "famili",
+        "adventur",
+        "fantasi",
+        "hi",
+        "comedi",
+        "world",
+        "magic"
+      ],
+      "dominant_genres": {
+        "Family": 310,
+        "Adventure": 272,
+        "Comedy": 218
+      },
+      "sample_movies": [
+        "Pirates of the Caribbean: At World's End",
+        "Tangled",
+        "Harry Potter and the Half-Blood Prince",
+        "Pirates of the Caribbean: Dead Man's Chest",
+        "The Chronicles of Narnia: Prince Caspian"
+      ]
+    },
+    "4": {
+      "cluster_id": 4,
+      "movie_count": 241,
+      "top_keywords": [
+        "war",
+        "histori",
+        "drama",
+        "soldier",
+        "armi",
+        "dure",
+        "ii",
+        "worldwarii"
+      ],
+      "dominant_genres": {
+        "Drama": 184,
+        "War": 133,
+        "Action": 93
+      },
+      "sample_movies": [
+        "Indiana Jones and the Kingdom of the Crystal Skull",
+        "The Lovers",
+        "Pearl Harbor",
+        "Alexander",
+        "Troy"
+      ]
+    },
+    "5": {
+      "cluster_id": 5,
+      "movie_count": 1429,
+      "top_keywords": [
+        "drama",
+        "comedi",
+        "romanc",
+        "love",
+        "life",
+        "womandirector",
+        "independentfilm",
+        "young"
+      ],
+      "dominant_genres": {
+        "Drama": 907,
+        "Comedy": 720,
+        "Romance": 509
+      },
+      "sample_movies": [
+        "Titanic",
+        "The Great Gatsby",
+        "The Curious Case of Benjamin Button",
+        "Poseidon",
+        "Ghostbusters"
+      ]
+    },
+    "6": {
+      "cluster_id": 6,
+      "movie_count": 399,
+      "top_keywords": [
+        "sciencefict",
+        "alien",
+        "action",
+        "dystopia",
+        "adventur",
+        "earth",
+        "planet",
+        "thriller"
+      ],
+      "dominant_genres": {
+        "Science Fiction": 366,
+        "Action": 249,
+        "Adventure": 174
+      },
+      "sample_movies": [
+        "Avatar",
+        "John Carter",
+        "Spider-Man 3",
+        "Avengers: Age of Ultron",
+        "Batman v Superman: Dawn of Justice"
+      ]
+    },
+    "7": {
+      "cluster_id": 7,
+      "movie_count": 755,
+      "top_keywords": [
+        "hi",
+        "drama",
+        "comedi",
+        "life",
+        "ha",
+        "man",
+        "romanc",
+        "father"
+      ],
+      "dominant_genres": {
+        "Drama": 461,
+        "Comedy": 357,
+        "Romance": 209
+      },
+      "sample_movies": [
+        "The Amazing Spider-Man",
+        "Robin Hood",
+        "Spider-Man 2",
+        "The Amazing Spider-Man 2",
+        "A Christmas Carol"
+      ]
+    }
+  }
+}

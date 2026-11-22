@@ -1,0 +1,84 @@
+# ===========================
+# CineMind – .gitignore
+# ===========================
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg
+*.egg-info/
+dist/
+build/
+eggs/
+*.manifest
+*.spec
+pip-log.txt
+pip-delete-this-directory.txt
+.installed.cfg
+
+# Virtual Environment
+.venv/
+venv/
+env/
+ENV/
+
+# Secrets – NEVER commit these
+.env
+.env.local
+.env.production
+backend/.env
+
+# Streamlit secrets
+.streamlit/secrets.toml
+
+# Large ML model binary files (Git LFS or regenerate via train_model.py)
+similarity.pkl
+models/similarity.pkl
+
+# Old root-level pickle duplicates
+movies.pkl
+movies_dict.pkl
+
+# Large media files
+*.mp4
+*.avi
+*.mkv
+recorder.mp4
+
+# Notebook checkpoints
+.ipynb_checkpoints/
+
+# Node.js
+frontend/node_modules/
+frontend/dist/
+frontend/.next/
+frontend/out/
+frontend/.cache/
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Cache
+*.pyc
+__pycache__/
+.cache/
+
+# Logs
+*.log
+npm-debug.log*
+
+# Temporary
+*.tmp
+*.bak
+archive.zip
