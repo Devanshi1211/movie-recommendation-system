@@ -35,8 +35,8 @@ backend/.env
 .streamlit/secrets.toml
 
 # Large ML model binary files (Git LFS or regenerate via train_model.py)
-similarity.pkl
-models/similarity.pkl
+# similarity.pkl
+# models/similarity.pkl
 
 # Old root-level pickle duplicates
 movies.pkl
