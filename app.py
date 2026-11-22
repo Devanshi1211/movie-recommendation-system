@@ -63,8 +63,8 @@ def get_api_key():
     if not key:
         key = os.environ.get("TMDB_API_KEY", None)
     if not key:
-        key = "8265bd1679663a7ea12ac168da84d2e8"
-    return str(key).strip()
+        key = os.environ.get("TMDB_API_KEY", "")
+    return str(key).strip() if key else ""
 
 # ---------------------------------------------------------
 # 3. TMDB METADATA SERVICE WITH SEARCH FALLBACK & CACHING

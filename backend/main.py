@@ -58,7 +58,10 @@ PLACEHOLDER_BACKDROP = "https://images.unsplash.com/photo-1517604931442-7e0c8ed2
 PLACEHOLDER_AVATAR = "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=60"
 
 def get_api_key():
-    return os.environ.get("TMDB_API_KEY", "8265bd1679663a7ea12ac168da84d2e8").strip()
+    key = os.environ.get("TMDB_API_KEY", "")
+    if not key:
+        raise RuntimeError("TMDB_API_KEY environment variable is not set. Add it in Render dashboard.")
+    return key.strip()
 
 # In-memory TMDB Cache
 _details_cache = {}
