@@ -50,7 +50,7 @@ app.add_middleware(
 )
 
 # Load Models
-models_dir = os.path.join(os.path.dirname(__file__), "models")
+models_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "models"))
 recommender = MovieRecommender(models_dir=models_dir)
 
 PLACEHOLDER_POSTER = "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=500&auto=format&fit=crop&q=60"
