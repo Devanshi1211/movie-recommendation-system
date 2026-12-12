@@ -9,29 +9,22 @@ Description:
 """
 
 import os
-import socket
 import requests
 from typing import List, Optional
-from functools import lru_cache
+from concurrent.futures import ThreadPoolExecutor
 from pydantic import BaseModel
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
 
-# TMDB DNS Resolver Resilience
-TMDB_IP = "13.224.245.63"
-_real_getaddrinfo = socket.getaddrinfo
-
-def _safe_getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
-    if host == "api.themoviedb.org":
-        try:
-            return _real_getaddrinfo(TMDB_IP, port, socket.AF_INET, type, proto, flags)
-        except Exception:
-            pass
-    return _real_getaddrinfo(host, port, family, type, proto, flags)
-
-socket.getaddrinfo = _safe_getaddrinfo
-
-from recommendation import MovieRecommender
+try:
+    from backend.recommendation import MovieRecommender
+except ImportError:
+    from recommendation import MovieRecommender
 
 # Initialize FastAPI App
 app = FastAPI(
@@ -40,17 +33,23 @@ app = FastAPI(
     version="2.0.0"
 )
 
-# Configure CORS for Vercel Frontend and Local Development
+# Configure CORS for Frontend (Render Static Site / Vercel) and Local Development
+_raw_origins = os.environ.get("ALLOWED_ORIGINS") or os.environ.get("FRONTEND_URL") or ""
+_cors_origins = [o.strip().rstrip("/") for o in _raw_origins.split(",") if o.strip()]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=_cors_origins if _cors_origins else ["*"],
+    allow_credentials=bool(_cors_origins),
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# Load Models
-models_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "models"))
+# Load Models (prefer backend/models when deployed with root dir = backend, else repo root models/)
+_base_dir = os.path.dirname(os.path.abspath(__file__))
+_local_models_dir = os.path.join(_base_dir, "models")
+_parent_models_dir = os.path.abspath(os.path.join(_base_dir, "..", "models"))
+models_dir = _local_models_dir if os.path.isdir(_local_models_dir) else _parent_models_dir
 recommender = MovieRecommender(models_dir=models_dir)
 
 PLACEHOLDER_POSTER = "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=500&auto=format&fit=crop&q=60"
@@ -58,10 +57,7 @@ PLACEHOLDER_BACKDROP = "https://images.unsplash.com/photo-1517604931442-7e0c8ed2
 PLACEHOLDER_AVATAR = "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=60"
 
 def get_api_key():
-    key = os.environ.get("TMDB_API_KEY", "")
-    if not key:
-        raise RuntimeError("TMDB_API_KEY environment variable is not set. Add it in Render dashboard.")
-    return key.strip()
+    return os.environ.get("TMDB_API_KEY", "").strip()
 
 # In-memory TMDB Cache
 _details_cache = {}
@@ -70,12 +66,12 @@ _popular_cache = []
 
 def search_tmdb_movie_id(title: str) -> Optional[int]:
     """Search TMDB API by title and return matching ID."""
-    if not title:
-        return None
     api_key = get_api_key()
+    if not title or not api_key:
+        return None
     url = f"https://api.themoviedb.org/3/search/movie?api_key={api_key}&query={requests.utils.quote(str(title))}&language=en-US&page=1"
     try:
-        res = requests.get(url, timeout=6)
+        res = requests.get(url, timeout=4)
         if res.status_code == 200:
             results = res.json().get("results", [])
             if results:
@@ -102,21 +98,21 @@ def fetch_movie_details(movie_id, fallback_title=None):
         valid_id = None
 
     data = None
-    if valid_id and valid_id > 0:
+    if api_key and valid_id and valid_id > 0:
         url = f"https://api.themoviedb.org/3/movie/{valid_id}?api_key={api_key}&language=en-US&append_to_response=credits,videos"
         try:
-            res = requests.get(url, timeout=6)
+            res = requests.get(url, timeout=4)
             if res.status_code == 200:
                 data = res.json()
         except Exception:
             pass
 
-    if not data and fallback_title:
+    if api_key and not data and fallback_title:
         searched_id = search_tmdb_movie_id(fallback_title)
         if searched_id and searched_id != valid_id:
             url = f"https://api.themoviedb.org/3/movie/{searched_id}?api_key={api_key}&language=en-US&append_to_response=credits,videos"
             try:
-                res = requests.get(url, timeout=6)
+                res = requests.get(url, timeout=4)
                 if res.status_code == 200:
                     data = res.json()
             except Exception:
@@ -174,17 +170,22 @@ def fetch_movie_details(movie_id, fallback_title=None):
         _details_cache[cache_key] = result
         return result
 
+    local_row = recommender.get_movie_row(fallback_title) if fallback_title else None
+    local_genres = list(local_row.get("genres", [])) if local_row is not None and isinstance(local_row.get("genres"), (list, tuple)) else ["Feature Film"]
+    local_year = str(local_row.get("release_year", "N/A")) if local_row is not None else "N/A"
+    local_rating = round(float(local_row.get("vote_average", 7.0)), 1) if local_row is not None else 7.0
+
     fallback_result = {
         "id": movie_id,
         "title": fallback_title or "Movie Details",
         "original_title": fallback_title or "N/A",
         "tagline": "",
-        "overview": "Information is currently loading or offline.",
-        "rating": 7.0,
+        "overview": "Live TMDB synopsis is currently unavailable.",
+        "rating": local_rating,
         "vote_count": 0,
         "release_date": "N/A",
-        "year": "N/A",
-        "genres": ["Feature Film"],
+        "year": local_year,
+        "genres": local_genres or ["Feature Film"],
         "runtime": "N/A",
         "status": "Released",
         "production_companies": "Not Available",
@@ -196,7 +197,8 @@ def fetch_movie_details(movie_id, fallback_title=None):
         "language": "English",
         "status_code": "fallback"
     }
-    _details_cache[cache_key] = fallback_result
+    if api_key:
+        _details_cache[cache_key] = fallback_result
     return fallback_result
 
 # ---------------------------------------------------------
@@ -240,12 +242,9 @@ def search_movies(q: str = Query(..., min_length=1)):
         return {"query": q, "results": []}
 
     matches = recommender.movies[recommender.movies["title"].str.contains(q.strip(), case=False, na=False)].head(8)
-    results = []
-    for _, row in matches.iterrows():
-        m_id = int(row.get("id"))
-        m_title = row.get("title")
-        details = fetch_movie_details(m_id, fallback_title=m_title)
-        results.append(details)
+    items = [(int(row.get("id")), row.get("title")) for _, row in matches.iterrows()]
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        results = list(pool.map(lambda p: fetch_movie_details(p[0], fallback_title=p[1]), items))
 
     return {"query": q, "count": len(results), "results": results}
 
@@ -257,9 +256,11 @@ def get_trending_movies():
         return {"results": _trending_cache}
 
     api_key = get_api_key()
+    if not api_key:
+        return {"results": [], "message": "TMDB_API_KEY is not configured."}
     url = f"https://api.themoviedb.org/3/trending/movie/week?api_key={api_key}"
     try:
-        res = requests.get(url, timeout=6)
+        res = requests.get(url, timeout=5)
         if res.status_code == 200:
             movies_raw = res.json().get("results", [])[:8]
             processed = []
@@ -289,9 +290,11 @@ def get_popular_movies():
         return {"results": _popular_cache}
 
     api_key = get_api_key()
+    if not api_key:
+        return {"results": [], "message": "TMDB_API_KEY is not configured."}
     url = f"https://api.themoviedb.org/3/movie/popular?api_key={api_key}&language=en-US&page=1"
     try:
-        res = requests.get(url, timeout=6)
+        res = requests.get(url, timeout=5)
         if res.status_code == 200:
             movies_raw = res.json().get("results", [])[:8]
             processed = []
@@ -336,12 +339,15 @@ def get_similar_movies(movie_id: int, title: Optional[str] = None):
         return {"movie_id": movie_id, "similar": []}
 
     raw = recommender.recommend_content_based(target_title, top_n=5)
-    similar_movies = []
-    for item in raw:
-        det = fetch_movie_details(item["id"], fallback_title=item["title"])
+
+    def _enrich(item):
+        det = dict(fetch_movie_details(item["id"], fallback_title=item["title"]))
         det["similarity_score"] = item["similarity_score"]
         det["fallback_title"] = item["title"]
-        similar_movies.append(det)
+        return det
+
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        similar_movies = list(pool.map(_enrich, raw))
 
     return {"movie_id": movie_id, "target_title": target_title, "similar": similar_movies}
 
@@ -371,12 +377,14 @@ def recommend_movies(payload: RecommendRequest):
             "message": f"No recommendations found for '{payload.movie_title}'."
         }
 
-    enriched = []
-    for item in raw:
-        det = fetch_movie_details(item["id"], fallback_title=item["title"])
+    def _enrich(item):
+        det = dict(fetch_movie_details(item["id"], fallback_title=item["title"]))
         det["similarity_score"] = item["similarity_score"]
         det["fallback_title"] = item["title"]
-        enriched.append(det)
+        return det
+
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        enriched = list(pool.map(_enrich, raw))
 
     return {
         "movie_title": movie_title,
@@ -387,4 +395,4 @@ def recommend_movies(payload: RecommendRequest):
 if __name__ == "__main__":
     import uvicorn
     port = int(os.environ.get("PORT", 8000))
-    uvicorn.run("main:app", host="0.0.0.0", port=port, reload=False)
+    uvicorn.run(app, host="0.0.0.0", port=port, reload=False)
