@@ -1,62 +1,80 @@
 import { useEffect, useState } from 'react';
 import { api } from '../utils/api';
+import {
+  PLACEHOLDER_AVATAR,
+  PLACEHOLDER_BACKDROP,
+  PLACEHOLDER_POSTER,
+  applyImageFallback,
+} from '../utils/placeholders';
 import MovieCard from '../components/MovieCard';
+import DetailsSkeleton from '../components/DetailsSkeleton';
 import './MovieDetailsPage.css';
 
-const PLACEHOLDER_BACKDROP =
-  'https://images.unsplash.com/photo-1517604931442-7e0c8ed2963c?w=1280&auto=format&fit=crop&q=60';
-const PLACEHOLDER_POSTER =
-  'https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=500&auto=format&fit=crop&q=60';
-const PLACEHOLDER_AVATAR =
-  'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=60';
+const VALID_TRAILER_RE = /^[A-Za-z0-9_-]{6,20}$/;
 
 export default function MovieDetailsPage({ movie: initialMovie, onBack, onViewDetails }) {
   const [details, setDetails] = useState(null);
   const [similar, setSimilar] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  const movieId = initialMovie?.id;
+  const movieTitle = initialMovie?.fallback_title || initialMovie?.title;
 
   useEffect(() => {
+    const controller = new AbortController();
     setLoading(true);
+    setError(null);
     setDetails(null);
     setSimilar([]);
 
-    const id = initialMovie.id;
-    const title = initialMovie.fallback_title || initialMovie.title;
-
     Promise.all([
-      api.movieById(id, title),
-      api.similar(id, title),
+      api.movieById(movieId, movieTitle, controller.signal),
+      api.similar(movieId, movieTitle, controller.signal).catch(() => ({ similar: [] })),
     ])
       .then(([det, simRes]) => {
+        if (controller.signal.aborted) return;
         setDetails(det);
-        setSimilar(simRes.similar || []);
+        setSimilar(simRes?.similar || []);
       })
-      .catch(() => setDetails(initialMovie))
-      .finally(() => setLoading(false));
-  }, [initialMovie.id]);
+      .catch((err) => {
+        if (controller.signal.aborted || err?.name === 'AbortError') return;
+        setDetails(initialMovie);
+        setError('Could not load full TMDB details right now. Showing available movie information.');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
 
-  if (loading) return (
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '60vh' }}>
-      <div style={{ textAlign: 'center', color: '#8E8E9F' }}>
-        <div style={{ fontSize: '3rem', marginBottom: '12px' }}>🎬</div>
-        <p>Loading movie details…</p>
-      </div>
-    </div>
-  );
+    return () => controller.abort();
+  }, [movieId, movieTitle]);
+
+  if (loading) return <DetailsSkeleton onBack={onBack} />;
 
   const d = details || initialMovie;
-  const backdrop = d.backdrop_url || PLACEHOLDER_BACKDROP;
+  const isMobile = typeof window !== 'undefined' && window.innerWidth <= 768;
+  const backdrop = (isMobile ? d.backdrop_mobile_url : null) || d.backdrop_url || PLACEHOLDER_BACKDROP;
   const poster = d.poster_url || PLACEHOLDER_POSTER;
   const genres = Array.isArray(d.genres) ? d.genres : [];
   const cast = Array.isArray(d.cast) ? d.cast : [];
   const voteCount = typeof d.vote_count === 'number' ? d.vote_count.toLocaleString() : '0';
+  const safeTrailerKey =
+    typeof d.trailer_key === 'string' && VALID_TRAILER_RE.test(d.trailer_key)
+      ? d.trailer_key
+      : null;
 
   return (
     <div className="details-page">
       {/* Back Button */}
-      <button className="back-btn" onClick={onBack}>
+      <button type="button" className="back-btn" onClick={onBack}>
         ⬅️ Back to Recommendations
       </button>
+
+      {error && (
+        <div className="details-notice" role="status">
+          {error}
+        </div>
+      )}
 
       {/* Hero */}
       <div className="details-hero" style={{ backgroundImage: `url('${backdrop}')` }}>
@@ -68,7 +86,7 @@ export default function MovieDetailsPage({ movie: initialMovie, onBack, onViewDe
             <p className="details-tagline">"{d.tagline}"</p>
           )}
           <div className="genre-badges">
-            {genres.map(g => (
+            {genres.map((g) => (
               <span key={g} className="genre-badge">{g}</span>
             ))}
           </div>
@@ -90,25 +108,28 @@ export default function MovieDetailsPage({ movie: initialMovie, onBack, onViewDe
             <div className="poster-frame">
               <img
                 src={poster}
-                alt={d.title}
-                onError={e => { e.target.src = PLACEHOLDER_POSTER; }}
+                alt={`${d.title} poster`}
+                width={500}
+                height={750}
+                decoding="async"
+                onError={(e) => applyImageFallback(e, PLACEHOLDER_POSTER)}
               />
             </div>
-            {d.trailer_key && (
+            {safeTrailerKey && (
               <a
-                href={`https://www.youtube.com/watch?v=${d.trailer_key}`}
+                href={`https://www.youtube.com/watch?v=${safeTrailerKey}`}
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 className="trailer-btn"
               >
                 ▶️ Watch Official Trailer
               </a>
             )}
             <button
+              type="button"
               className="explore-btn"
               onClick={() => {
                 onBack();
-                // signal parent to trigger recommendations for this title
                 window.dispatchEvent(new CustomEvent('cinemind:explore', { detail: { title: d.title } }));
               }}
             >
@@ -166,14 +187,15 @@ export default function MovieDetailsPage({ movie: initialMovie, onBack, onViewDe
             </div>
             <div className="cast-grid">
               {cast.map((actor, i) => (
-                <div key={i} className="cast-card">
+                <div key={`${actor.name}-${i}`} className="cast-card">
                   <div className="cast-photo-wrapper">
                     <img
                       className="cast-photo"
                       src={actor.photo || PLACEHOLDER_AVATAR}
                       alt={actor.name}
                       loading="lazy"
-                      onError={e => { e.target.src = PLACEHOLDER_AVATAR; }}
+                      decoding="async"
+                      onError={(e) => applyImageFallback(e, PLACEHOLDER_AVATAR)}
                     />
                   </div>
                   <div className="cast-name">{actor.name}</div>
@@ -185,7 +207,7 @@ export default function MovieDetailsPage({ movie: initialMovie, onBack, onViewDe
         )}
 
         {/* Trailer Embed */}
-        {d.trailer_key && (
+        {safeTrailerKey && (
           <>
             <div className="section-header">
               <div className="section-accent" />
@@ -193,9 +215,10 @@ export default function MovieDetailsPage({ movie: initialMovie, onBack, onViewDe
             </div>
             <div className="trailer-iframe-wrapper">
               <iframe
-                src={`https://www.youtube.com/embed/${d.trailer_key}`}
+                src={`https://www.youtube.com/embed/${safeTrailerKey}`}
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                 allowFullScreen
+                loading="lazy"
                 title="Official Trailer"
               />
             </div>
@@ -227,7 +250,7 @@ export default function MovieDetailsPage({ movie: initialMovie, onBack, onViewDe
 
         {/* Bottom Back Button */}
         <div style={{ marginTop: '40px' }}>
-          <button className="back-btn" onClick={onBack}>
+          <button type="button" className="back-btn" onClick={onBack}>
             ⬅️ Back to Recommendations
           </button>
         </div>

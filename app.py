@@ -177,7 +177,7 @@ def fetch_movie_details(movie_id, fallback_title=None):
             "runtime": f"{data.get('runtime', 0)} mins" if data.get("runtime") else "N/A",
             "status": data.get("status", "Released"),
             "production_companies": ", ".join(prod_companies[:4]) if prod_companies else "Independent",
-            "poster_url": f"https://image.tmdb.org/t/p/w500{poster_path}" if poster_path else PLACEHOLDER_POSTER,
+            "poster_url": f"https://image.tmdb.org/t/p/w342{poster_path}" if poster_path else PLACEHOLDER_POSTER,
             "backdrop_url": f"https://image.tmdb.org/t/p/w1280{backdrop_path}" if backdrop_path else PLACEHOLDER_BACKDROP,
             "director": ", ".join(directors) if directors else "Not Available",
             "cast": cast,
@@ -229,7 +229,7 @@ def fetch_trending_movies():
                     "overview": m.get("overview", "No synopsis."),
                     "rating": round(m.get("vote_average", 0.0), 1),
                     "year": m.get("release_date", "N/A")[:4] if m.get("release_date") else "N/A",
-                    "poster_url": f"https://image.tmdb.org/t/p/w500{poster}" if poster else PLACEHOLDER_POSTER,
+                    "poster_url": f"https://image.tmdb.org/t/p/w342{poster}" if poster else PLACEHOLDER_POSTER,
                     "backdrop_url": f"https://image.tmdb.org/t/p/w1280{backdrop}" if backdrop else PLACEHOLDER_BACKDROP
                 })
             return processed
@@ -256,7 +256,7 @@ def fetch_popular_movies():
                     "overview": m.get("overview", "No synopsis."),
                     "rating": round(m.get("vote_average", 0.0), 1),
                     "year": m.get("release_date", "N/A")[:4] if m.get("release_date") else "N/A",
-                    "poster_url": f"https://image.tmdb.org/t/p/w500{poster}" if poster else PLACEHOLDER_POSTER,
+                    "poster_url": f"https://image.tmdb.org/t/p/w342{poster}" if poster else PLACEHOLDER_POSTER,
                     "backdrop_url": f"https://image.tmdb.org/t/p/w1280{backdrop}" if backdrop else PLACEHOLDER_BACKDROP
                 })
             return processed
@@ -724,12 +724,16 @@ def generate_recommendations(movie_name):
 
     st.session_state["selected_movie_name"] = movie_name
     raw = recommender.recommend_content_based(movie_name, top_n=10)
-    recs = []
-    for item in raw:
-        details = fetch_movie_details(item["id"], fallback_title=item["title"])
+    from concurrent.futures import ThreadPoolExecutor
+
+    def _enrich_item(item):
+        details = dict(fetch_movie_details(item["id"], fallback_title=item["title"]))
         details["similarity_score"] = item["similarity_score"]
         details["fallback_title"] = item["title"]
-        recs.append(details)
+        return details
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        recs = list(pool.map(_enrich_item, raw)) if raw else []
 
     st.session_state["recommendations"] = recs
     st.session_state["has_recommended"] = True
@@ -1293,7 +1297,7 @@ else:
 
         if search_query.strip():
             if movies is not None:
-                filtered = movies[movies["title"].str.contains(search_query.strip(), case=False, na=False)].head(8)
+                filtered = movies[movies["title"].str.contains(search_query.strip(), case=False, na=False, regex=False)].head(8)
             else:
                 filtered = pd.DataFrame()
 

@@ -43,6 +43,7 @@ def evaluate_recommender(recommender=None, sample_size=200, k=5):
 
     if not recommender.is_ready():
         raise RuntimeError("Recommender model artifacts are not loaded!")
+    recommender.ensure_similarity_matrix()
 
     df = recommender.movies
     np.random.seed(42)

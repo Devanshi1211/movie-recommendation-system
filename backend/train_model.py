@@ -122,6 +122,31 @@ def train_and_save_pipeline(output_dir="models"):
     with open(os.path.join(output_dir, "similarity.pkl"), "wb") as f:
         pickle.dump(similarity_matrix, f)
 
+    # 3b. Lightweight Top-K Neighbor Index & Runtime Catalog for fast API cold starts
+    top_k = 50
+    n_movies = len(similarity_matrix)
+    top_indices = np.zeros((n_movies, top_k), dtype=np.int16)
+    top_scores = np.zeros((n_movies, top_k), dtype=np.float32)
+    for i in range(n_movies):
+        row_sim = similarity_matrix[i].astype(np.float32, copy=True)
+        row_sim[i] = -1.0
+        part = np.argpartition(row_sim, -top_k)[-top_k:]
+        part = part[np.argsort(row_sim[part])[::-1]]
+        top_indices[i] = part
+        top_scores[i] = row_sim[part]
+    np.savez(os.path.join(output_dir, "top_k_neighbors.npz"), indices=top_indices, scores=top_scores)
+
+    runtime_cols = [
+        "id", "title", "overview", "genres", "cast", "director",
+        "release_date", "release_year", "vote_average", "vote_count",
+        "runtime", "cluster_id",
+    ]
+    df_runtime = df[runtime_cols].copy()
+    for col in ["title", "overview", "director", "release_date", "release_year"]:
+        df_runtime[col] = df_runtime[col].astype(object)
+    with open(os.path.join(output_dir, "movies_runtime.pkl"), "wb") as f:
+        pickle.dump(df_runtime, f, protocol=pickle.HIGHEST_PROTOCOL)
+
     # 4. KMeans Model
     with open(os.path.join(output_dir, "kmeans_model.pkl"), "wb") as f:
         pickle.dump(kmeans, f)

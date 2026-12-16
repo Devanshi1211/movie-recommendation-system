@@ -1,49 +1,134 @@
-import { useState, useEffect, useCallback } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../utils/api';
+import { PLACEHOLDER_BACKDROP } from '../utils/placeholders';
 import MovieCard from '../components/MovieCard';
-import MovieDetailsPage from './MovieDetailsPage';
+import DetailsSkeleton from '../components/DetailsSkeleton';
 import './HomePage.css';
 
-const PLACEHOLDER_BACKDROP =
-  'https://images.unsplash.com/photo-1517604931442-7e0c8ed2963c?w=1280&auto=format&fit=crop&q=60';
+const MovieDetailsPage = lazy(() => import('./MovieDetailsPage'));
+
+const MovieSelect = memo(function MovieSelect({ titles, value, onChange }) {
+  return (
+    <select
+      className="movie-select"
+      aria-label="Select a movie title for recommendations"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+    >
+      {titles.length > 0 ? (
+        titles.map((t) => (
+          <option key={t} value={t}>
+            {t}
+          </option>
+        ))
+      ) : (
+        <option value="Avatar">Avatar</option>
+      )}
+    </select>
+  );
+});
 
 export default function HomePage() {
   const [activeTab, setActiveTab] = useState('recommendations');
   const [selectedMovie, setSelectedMovie] = useState(null);
 
-  // Movie Titles
+  // Server wake-up / connectivity state (helpful for Render free-tier cold starts)
+  const [serverWaking, setServerWaking] = useState(false);
+  const [backendError, setBackendError] = useState(null);
+
+  // Movie Titles & Recommendations
   const [allTitles, setAllTitles] = useState([]);
   const [selectedTitle, setSelectedTitle] = useState('Avatar');
+  const [activeRecTitle, setActiveRecTitle] = useState('Avatar');
   const [recommendations, setRecommendations] = useState([]);
   const [recLoading, setRecLoading] = useState(false);
+  const [recError, setRecError] = useState(null);
   const [recHistory, setRecHistory] = useState([]);
   const [hasRecommended, setHasRecommended] = useState(false);
 
-  // Trending & Popular
+  // Trending & Popular (with pagination)
   const [trending, setTrending] = useState([]);
-  const [popular, setPopular] = useState([]);
+  const [trendPage, setTrendPage] = useState(1);
+  const [trendHasMore, setTrendHasMore] = useState(false);
   const [trendLoading, setTrendLoading] = useState(false);
-  const [popLoading, setPopLoading] = useState(false);
+  const [trendLoadingMore, setTrendLoadingMore] = useState(false);
+  const [trendError, setTrendError] = useState(null);
 
-  // Search
+  const [popular, setPopular] = useState([]);
+  const [popPage, setPopPage] = useState(1);
+  const [popHasMore, setPopHasMore] = useState(false);
+  const [popLoading, setPopLoading] = useState(false);
+  const [popLoadingMore, setPopLoadingMore] = useState(false);
+  const [popError, setPopError] = useState(null);
+
+  // Search (with AbortController & pagination)
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState([]);
+  const [searchPage, setSearchPage] = useState(1);
+  const [searchTotal, setSearchTotal] = useState(0);
+  const [searchHasMore, setSearchHasMore] = useState(false);
   const [searchLoading, setSearchLoading] = useState(false);
+  const [searchLoadingMore, setSearchLoadingMore] = useState(false);
+  const [searchError, setSearchError] = useState(null);
 
   // Hero
   const [heroDetails, setHeroDetails] = useState(null);
 
-  // Load titles on mount
-  useEffect(() => {
-    api.titles().then(res => {
-      setAllTitles(res.titles || []);
-    }).catch(() => {});
+  const bootstrapBackend = useCallback(() => {
+    setBackendError(null);
+    let settled = false;
+    const wakeTimer = setTimeout(() => {
+      if (!settled) setServerWaking(true);
+    }, 2200);
+
+    Promise.allSettled([
+      api.titles().then((res) => {
+        if (Array.isArray(res?.titles) && res.titles.length > 0) {
+          setAllTitles(res.titles);
+        }
+      }),
+      api.movieById(557, 'Spider-Man').then((det) => {
+        if (det) setHeroDetails(det);
+      }),
+    ]).then((results) => {
+      settled = true;
+      clearTimeout(wakeTimer);
+      setServerWaking(false);
+      const bothFailed = results.every((r) => r.status === 'rejected');
+      if (bothFailed) {
+        setBackendError('Unable to reach the ML backend right now. Please retry in a moment.');
+      }
+    });
+
+    return () => clearTimeout(wakeTimer);
   }, []);
 
-  // Load hero once
   useEffect(() => {
-    api.movieById(557, 'Spider-Man').then(setHeroDetails).catch(() => {});
+    return bootstrapBackend();
+  }, [bootstrapBackend]);
+
+  const triggerRecommend = useCallback((title) => {
+    if (!title || recLoadingRef.current) return;
+    setRecLoading(true);
+    setRecError(null);
+    setHasRecommended(true);
+    setActiveRecTitle(title);
+
+    api
+      .recommend(title, 10)
+      .then((res) => {
+        setRecommendations(res.recommendations || []);
+        if (res.movie_title) setActiveRecTitle(res.movie_title);
+      })
+      .catch(() => {
+        setRecommendations([]);
+        setRecError('Failed to fetch recommendations. The server may still be waking up—please try again.');
+      })
+      .finally(() => setRecLoading(false));
   }, []);
+
+  const recLoadingRef = useRef(false);
+  recLoadingRef.current = recLoading;
 
   // Listen for "explore similar" event from details page
   useEffect(() => {
@@ -57,76 +142,149 @@ export default function HomePage() {
     };
     window.addEventListener('cinemind:explore', handler);
     return () => window.removeEventListener('cinemind:explore', handler);
-  }, []);
-
-  const triggerRecommend = useCallback((title) => {
-    if (!title) return;
-    setRecLoading(true);
-    setHasRecommended(true);
-    api.recommend(title, 10)
-      .then(res => setRecommendations(res.recommendations || []))
-      .catch(() => setRecommendations([]))
-      .finally(() => setRecLoading(false));
-  }, []);
+  }, [triggerRecommend]);
 
   const handleRecommend = () => {
-    if (!selectedTitle) return;
-    setRecHistory(h => {
-      const updated = [...h, selectedTitle].slice(-10);
-      return updated;
-    });
+    if (!selectedTitle || recLoading) return;
+    if (hasRecommended && activeRecTitle && activeRecTitle !== selectedTitle) {
+      setRecHistory((h) => [...h, activeRecTitle].slice(-10));
+    }
     triggerRecommend(selectedTitle);
   };
 
   const handleBack = () => {
-    if (recHistory.length > 0) {
+    if (recHistory.length > 0 && !recLoading) {
       const prev = recHistory[recHistory.length - 1];
-      setRecHistory(h => h.slice(0, -1));
+      setRecHistory((h) => h.slice(0, -1));
       setSelectedTitle(prev);
       triggerRecommend(prev);
     }
   };
 
+  const loadTrendingPage = useCallback((pageToLoad, append = false) => {
+    if (append) setTrendLoadingMore(true);
+    else setTrendLoading(true);
+    setTrendError(null);
+
+    api
+      .trending(pageToLoad, 8)
+      .then((res) => {
+        const items = res.results || [];
+        setTrending((prev) => (append ? [...prev, ...items] : items));
+        setTrendPage(pageToLoad);
+        setTrendHasMore(Boolean(res.has_more));
+      })
+      .catch(() => {
+        setTrendError('Could not load trending movies. Please try again.');
+      })
+      .finally(() => {
+        setTrendLoading(false);
+        setTrendLoadingMore(false);
+      });
+  }, []);
+
+  const loadPopularPage = useCallback((pageToLoad, append = false) => {
+    if (append) setPopLoadingMore(true);
+    else setPopLoading(true);
+    setPopError(null);
+
+    api
+      .popular(pageToLoad, 8)
+      .then((res) => {
+        const items = res.results || [];
+        setPopular((prev) => (append ? [...prev, ...items] : items));
+        setPopPage(pageToLoad);
+        setPopHasMore(Boolean(res.has_more));
+      })
+      .catch(() => {
+        setPopError('Could not load popular movies. Please try again.');
+      })
+      .finally(() => {
+        setPopLoading(false);
+        setPopLoadingMore(false);
+      });
+  }, []);
+
   // Trending tab: load on first open
   useEffect(() => {
-    if (activeTab === 'trending' && trending.length === 0) {
-      setTrendLoading(true);
-      api.trending()
-        .then(res => setTrending(res.results || []))
-        .finally(() => setTrendLoading(false));
+    if (activeTab === 'trending' && trending.length === 0 && !trendLoading && !trendError) {
+      loadTrendingPage(1, false);
     }
-  }, [activeTab]);
+  }, [activeTab, trending.length, trendLoading, trendError, loadTrendingPage]);
 
   // Popular tab: load on first open
   useEffect(() => {
-    if (activeTab === 'popular' && popular.length === 0) {
-      setPopLoading(true);
-      api.popular()
-        .then(res => setPopular(res.results || []))
-        .finally(() => setPopLoading(false));
+    if (activeTab === 'popular' && popular.length === 0 && !popLoading && !popError) {
+      loadPopularPage(1, false);
     }
-  }, [activeTab]);
+  }, [activeTab, popular.length, popLoading, popError, loadPopularPage]);
 
-  // Search debounce
+  // Search debounce with AbortController
   useEffect(() => {
-    if (!searchQuery.trim()) { setSearchResults([]); return; }
+    const trimmed = searchQuery.trim();
+    if (!trimmed) {
+      setSearchResults([]);
+      setSearchTotal(0);
+      setSearchHasMore(false);
+      setSearchError(null);
+      setSearchLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
     const timer = setTimeout(() => {
       setSearchLoading(true);
-      api.search(searchQuery.trim())
-        .then(res => setSearchResults(res.results || []))
-        .catch(() => setSearchResults([]))
-        .finally(() => setSearchLoading(false));
-    }, 450);
-    return () => clearTimeout(timer);
+      setSearchError(null);
+      api
+        .search(trimmed, 1, 8, controller.signal)
+        .then((res) => {
+          if (controller.signal.aborted) return;
+          setSearchResults(res.results || []);
+          setSearchTotal(res.total ?? (res.results?.length || 0));
+          setSearchPage(1);
+          setSearchHasMore(Boolean(res.has_more));
+        })
+        .catch((err) => {
+          if (controller.signal.aborted || err?.name === 'AbortError') return;
+          setSearchResults([]);
+          setSearchError('Search request failed. Please try again.');
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setSearchLoading(false);
+        });
+    }, 350);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [searchQuery]);
+
+  const loadMoreSearch = () => {
+    const trimmed = searchQuery.trim();
+    if (!trimmed || searchLoadingMore || !searchHasMore) return;
+    const nextPage = searchPage + 1;
+    setSearchLoadingMore(true);
+    api
+      .search(trimmed, nextPage, 8)
+      .then((res) => {
+        setSearchResults((prev) => [...prev, ...(res.results || [])]);
+        setSearchPage(nextPage);
+        setSearchHasMore(Boolean(res.has_more));
+      })
+      .catch(() => setSearchError('Could not load additional results.'))
+      .finally(() => setSearchLoadingMore(false));
+  };
 
   if (selectedMovie) {
     return (
-      <MovieDetailsPage
-        movie={selectedMovie}
-        onBack={() => setSelectedMovie(null)}
-        onViewDetails={setSelectedMovie}
-      />
+      <Suspense fallback={<DetailsSkeleton onBack={() => setSelectedMovie(null)} />}>
+        <MovieDetailsPage
+          movie={selectedMovie}
+          onBack={() => setSelectedMovie(null)}
+          onViewDetails={setSelectedMovie}
+        />
+      </Suspense>
     );
   }
 
@@ -136,6 +294,12 @@ export default function HomePage() {
     { id: 'popular', label: '⭐ All-Time Popular' },
     { id: 'search', label: '🔍 Search Movies' },
   ];
+
+  const isMobile = typeof window !== 'undefined' && window.innerWidth <= 768;
+  const heroBackdrop =
+    (isMobile ? heroDetails?.backdrop_mobile_url : null) ||
+    heroDetails?.backdrop_url ||
+    PLACEHOLDER_BACKDROP;
 
   return (
     <div className="home-page">
@@ -148,10 +312,25 @@ export default function HomePage() {
         <div className="brand-tagline">Personalized Movie Recommendations</div>
       </nav>
 
+      {/* Cold-start / connectivity status banner */}
+      {serverWaking && (
+        <div className="status-banner" role="status">
+          ⏳ Waking up CineMind ML server (Render free-tier cold start can take 20–40s on first visit)…
+        </div>
+      )}
+      {backendError && (
+        <div className="status-banner status-banner-error" role="alert">
+          <span>{backendError}</span>
+          <button type="button" className="btn-retry-inline" onClick={bootstrapBackend}>
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* Hero Banner */}
       <div
         className="hero-banner"
-        style={{ backgroundImage: `url('${heroDetails?.backdrop_url || PLACEHOLDER_BACKDROP}')` }}
+        style={{ backgroundImage: `url('${heroBackdrop}')` }}
       >
         <div className="hero-overlay" />
         <div className="hero-content">
@@ -175,10 +354,13 @@ export default function HomePage() {
 
       {/* Tabs */}
       <div className="tabs-container">
-        <div className="tabs-nav">
-          {tabs.map(tab => (
+        <div className="tabs-nav" role="tablist" aria-label="Movie discovery sections">
+          {tabs.map((tab) => (
             <button
               key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === tab.id}
               className={`tab-btn ${activeTab === tab.id ? 'tab-btn-active' : ''}`}
               onClick={() => setActiveTab(tab.id)}
             >
@@ -189,38 +371,47 @@ export default function HomePage() {
 
         {/* ───── RECOMMENDATIONS TAB ───── */}
         {activeTab === 'recommendations' && (
-          <div className="tab-content">
+          <div className="tab-content" role="tabpanel">
             <SectionHeader
               title="Get Instant Movie Recommendations"
               desc="Select any film below to discover the Top 10 most relevant recommendations."
             />
             <div className="rec-controls">
-              <select
-                className="movie-select"
+              <MovieSelect
+                titles={allTitles}
                 value={selectedTitle}
-                onChange={e => setSelectedTitle(e.target.value)}
+                onChange={setSelectedTitle}
+              />
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={handleRecommend}
+                disabled={recLoading}
               >
-                {allTitles.length > 0
-                  ? allTitles.map(t => <option key={t} value={t}>{t}</option>)
-                  : <option value="Avatar">Avatar</option>
-                }
-              </select>
-              <button className="btn-primary" onClick={handleRecommend} disabled={recLoading}>
                 {recLoading ? '⏳ Finding…' : '✨ Recommend'}
               </button>
             </div>
 
             {recLoading && <LoadingGrid count={5} />}
 
-            {!recLoading && hasRecommended && recommendations.length > 0 && (
+            {!recLoading && recError && (
+              <div className="error-state" role="alert">
+                <p>{recError}</p>
+                <button type="button" className="btn-back-history" onClick={() => triggerRecommend(selectedTitle)}>
+                  🔄 Try Again
+                </button>
+              </div>
+            )}
+
+            {!recLoading && !recError && hasRecommended && recommendations.length > 0 && (
               <>
                 <div className="rec-title-row">
                   <SectionHeader
-                    title={`Top 10 Recommendations for '${selectedTitle}'`}
+                    title={`Top ${recommendations.length} Recommendations for '${activeRecTitle}'`}
                     desc="Ranked by relevance. Click View Details on any card."
                   />
-                  {recHistory.length > 1 && (
-                    <button className="btn-back-history" onClick={handleBack}>
+                  {recHistory.length > 0 && (
+                    <button type="button" className="btn-back-history" onClick={handleBack}>
                       ⬅️ Back to Previous
                     </button>
                   )}
@@ -231,11 +422,16 @@ export default function HomePage() {
                       key={m.id || i}
                       movie={m}
                       matchScore={m.similarity_score}
+                      priority={i < 5}
                       onViewDetails={setSelectedMovie}
                     />
                   ))}
                 </div>
               </>
+            )}
+
+            {!recLoading && !recError && hasRecommended && recommendations.length === 0 && (
+              <p className="no-results">No recommendations found for "{activeRecTitle}". Try another title.</p>
             )}
 
             {!recLoading && !hasRecommended && (
@@ -250,66 +446,145 @@ export default function HomePage() {
 
         {/* ───── TRENDING TAB ───── */}
         {activeTab === 'trending' && (
-          <div className="tab-content">
+          <div className="tab-content" role="tabpanel">
             <SectionHeader
               title="🔥 Trending Movies This Week"
               desc="The most watched and trending releases globally right now."
             />
             {trendLoading && <LoadingGrid count={4} />}
-            {!trendLoading && trending.length > 0 && (
-              <div className="movies-grid">
-                {trending.map((m, i) => (
-                  <MovieCard key={m.id || i} movie={m} onViewDetails={setSelectedMovie} />
-                ))}
+            {!trendLoading && trendError && (
+              <div className="error-state" role="alert">
+                <p>{trendError}</p>
+                <button type="button" className="btn-back-history" onClick={() => loadTrendingPage(1, false)}>
+                  🔄 Retry
+                </button>
               </div>
+            )}
+            {!trendLoading && !trendError && trending.length > 0 && (
+              <>
+                <div className="movies-grid">
+                  {trending.map((m, i) => (
+                    <MovieCard
+                      key={`${m.id}-${i}`}
+                      movie={m}
+                      priority={i < 4}
+                      onViewDetails={setSelectedMovie}
+                    />
+                  ))}
+                </div>
+                {trendHasMore && (
+                  <div className="load-more-row">
+                    <button
+                      type="button"
+                      className="btn-back-history"
+                      disabled={trendLoadingMore}
+                      onClick={() => loadTrendingPage(trendPage + 1, true)}
+                    >
+                      {trendLoadingMore ? '⏳ Loading more…' : 'Load More Trending'}
+                    </button>
+                  </div>
+                )}
+              </>
             )}
           </div>
         )}
 
         {/* ───── POPULAR TAB ───── */}
         {activeTab === 'popular' && (
-          <div className="tab-content">
+          <div className="tab-content" role="tabpanel">
             <SectionHeader
               title="⭐ Popular Movies & All-Time Hits"
               desc="Audience favorites with highest overall engagement."
             />
             {popLoading && <LoadingGrid count={4} />}
-            {!popLoading && popular.length > 0 && (
-              <div className="movies-grid">
-                {popular.map((m, i) => (
-                  <MovieCard key={m.id || i} movie={m} onViewDetails={setSelectedMovie} />
-                ))}
+            {!popLoading && popError && (
+              <div className="error-state" role="alert">
+                <p>{popError}</p>
+                <button type="button" className="btn-back-history" onClick={() => loadPopularPage(1, false)}>
+                  🔄 Retry
+                </button>
               </div>
+            )}
+            {!popLoading && !popError && popular.length > 0 && (
+              <>
+                <div className="movies-grid">
+                  {popular.map((m, i) => (
+                    <MovieCard
+                      key={`${m.id}-${i}`}
+                      movie={m}
+                      priority={i < 4}
+                      onViewDetails={setSelectedMovie}
+                    />
+                  ))}
+                </div>
+                {popHasMore && (
+                  <div className="load-more-row">
+                    <button
+                      type="button"
+                      className="btn-back-history"
+                      disabled={popLoadingMore}
+                      onClick={() => loadPopularPage(popPage + 1, true)}
+                    >
+                      {popLoadingMore ? '⏳ Loading more…' : 'Load More Popular'}
+                    </button>
+                  </div>
+                )}
+              </>
             )}
           </div>
         )}
 
         {/* ───── SEARCH TAB ───── */}
         {activeTab === 'search' && (
-          <div className="tab-content">
+          <div className="tab-content" role="tabpanel">
             <SectionHeader
               title="Search Movies by Title"
               desc="Search through the library to explore any film or discover recommendations."
             />
             <input
-              type="text"
+              type="search"
               className="search-input"
+              aria-label="Search movies by title"
               placeholder="e.g., Spider-Man, Inception, Batman, Avengers..."
               value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
+              onChange={(e) => setSearchQuery(e.target.value)}
             />
             {searchLoading && <LoadingGrid count={4} />}
-            {!searchLoading && searchResults.length > 0 && (
+            {!searchLoading && searchError && (
+              <div className="error-state" role="alert">
+                <p>{searchError}</p>
+              </div>
+            )}
+            {!searchLoading && !searchError && searchResults.length > 0 && (
               <>
-                <p className="search-count">Found <b>{searchResults.length}</b> matching titles:</p>
+                <p className="search-count">
+                  Showing <b>{searchResults.length}</b> of <b>{searchTotal}</b> matching titles:
+                </p>
                 <div className="movies-grid">
                   {searchResults.map((m, i) => (
-                    <MovieCard key={m.id || i} movie={m} onViewDetails={setSelectedMovie} />
+                    <MovieCard
+                      key={`${m.id}-${i}`}
+                      movie={m}
+                      priority={i < 4}
+                      onViewDetails={setSelectedMovie}
+                    />
                   ))}
                 </div>
+                {searchHasMore && (
+                  <div className="load-more-row">
+                    <button
+                      type="button"
+                      className="btn-back-history"
+                      disabled={searchLoadingMore}
+                      onClick={loadMoreSearch}
+                    >
+                      {searchLoadingMore ? '⏳ Loading more…' : 'Load More Results'}
+                    </button>
+                  </div>
+                )}
               </>
             )}
-            {!searchLoading && searchQuery && searchResults.length === 0 && (
+            {!searchLoading && !searchError && searchQuery.trim() && searchResults.length === 0 && (
               <p className="no-results">No results for "{searchQuery}". Try "Spider-Man", "Inception", or "Avatar".</p>
             )}
           </div>

@@ -47,9 +47,11 @@ movie-recommendation-system/
 │   ├── Procfile                ← Render start command
 │   ├── .env.example            ← Environment variable template
 │   └── models/                 ← Trained ML model artifacts
-│       ├── movies_df.pkl       ← Processed movie dataset (4,797 movies)
+│       ├── movies_runtime.pkl  ← Lightweight runtime catalog (~2.2 MB)
+│       ├── top_k_neighbors.npz ← Precomputed Top-50 neighbors (~1.4 MB)
+│       ├── movies_df.pkl       ← Full processed movie dataset (4,797 movies)
 │       ├── tfidf_vectorizer.pkl
-│       ├── similarity.pkl      ← Cosine similarity matrix (~92 MB, Git LFS)
+│       ├── similarity.pkl      ← Cosine similarity matrix (~90 MB, Git LFS / training)
 │       ├── kmeans_model.pkl
 │       └── training_metadata.json
 │
@@ -193,6 +195,8 @@ streamlit run app.py
 ### Backend (`backend/.env`)
 ```
 TMDB_API_KEY=your_tmdb_api_key
+ALLOWED_ORIGINS=https://movie-recommendation-system-1-z3rb.onrender.com
+RATE_LIMIT_PER_MIN=180
 ```
 
 ### Frontend (`frontend/.env.local`)
